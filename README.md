@@ -1,15 +1,13 @@
 # youtube_automate
 
-Turns a topic into YouTube Shorts with no human step: find live-stream VODs for the topic,
+Turns a topic into YouTube Shorts: find live-stream VODs for the topic,
 let Claude pick the streams and the best moments, cut vertical 9:16 clips with English
-captions, have Claude review each clip, then upload the approved ones on a daily schedule.
+captions, have Claude review each clip, then upload the approved ones. You run each step by hand.
 
 ```
 make_clips.py  ──►  automate/queue.json  ──►  upload.py  ──►  YouTube
  (Person A)          status "approved"         (Person B)      status "uploaded" / "failed"
 ```
-
-`run_daily.py` runs both steps and installs the daily Windows scheduled task.
 
 ## Files
 
@@ -18,7 +16,6 @@ make_clips.py  ──►  automate/queue.json  ──►  upload.py  ──►  
 | `automate/make_clips.py` | Topic → streams → clips → Claude review → `queue.json` (rejects go to `rejected.json`) |
 | `automate/sc_runner.py` | Runs the `stream-clips` skill with per-run language options (used by `make_clips.py`) |
 | `automate/upload.py` | Uploads approved clips, best score first, via Upload-Post or your own Google API project |
-| `automate/run_daily.py` | Runs both steps; `--install HH:MM` creates the daily scheduled task |
 | `automate/creators.json` | Spoken language per creator (`"hi"`, `"en"`, …). Claude fills in unknown ones; fix by hand |
 | `automate/queue.example.json` | Example of one queue entry |
 | `automate/tests/` | Unit tests (no network, no accounts) |
@@ -40,7 +37,7 @@ Pick one way to upload. `upload.py` uses Upload-Post automatically when its key 
 **Your own Google API project** (videos stay private until Google audits the project; about 6 uploads a day)
 1. In Google Cloud Console: create a project, enable **YouTube Data API v3**, set up the OAuth
    consent screen (External), then click **Publish app** so it is "In production". In
-   "Testing" the sign-in expires after 7 days and the daily run stops.
+   "Testing" the sign-in expires after 7 days and uploads stop.
 2. Create an OAuth client of type **Desktop app** and save it as `automate/client_secret.json`.
 3. Sign in once by hand: `python automate/upload.py --auth-only`
 
@@ -49,23 +46,21 @@ These files hold secrets and are in `.gitignore`. Never commit them.
 ## Run
 
 ```bash
-# one full run by hand
-python automate/run_daily.py --topic "GTA 6" --keywords "gta 6,gta vi" --sources twitch --max-uploads 1
+# make clips, then upload the best one
+python automate/make_clips.py --topic "GTA 6" --keywords "gta 6,gta vi" --sources twitch
+python automate/upload.py --max-uploads 1
 
 # see what would be uploaded, upload nothing
 python automate/upload.py --dry-run
 
 # post one video of your own now (AI writes the title)
 python automate/upload.py --add path/to/video.mp4
-
-# daily at 18:00 (Windows Task Scheduler)
-python automate/run_daily.py --topic "GTA 6" --sources twitch --max-uploads 1 --install 18:00
 ```
 
-Logs: `automate/run.log`. A scheduled run's console output: `automate/task_output.log`.
+Logs: `automate/run.log`.
 
-On the free Upload-Post plan use `--max-uploads 1` with the daily task; when the monthly limit
-is reached the run stops and the rest stay approved for later.
+On the free Upload-Post plan use `--max-uploads 1`; when the monthly limit is reached the run
+stops and the rest stay approved for later.
 
 ## Finding specific creators (e.g. Indian streamers)
 

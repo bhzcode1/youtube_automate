@@ -52,7 +52,7 @@ except Exception:
 def log(msg):
     line = f"{datetime.now():%Y-%m-%d %H:%M:%S} [upload] {msg}"
     print(line, flush=True)
-    with LOG.open("a", encoding="utf-8") as fh:   # same run.log as make_clips / run_daily
+    with LOG.open("a", encoding="utf-8") as fh:   # same run.log as make_clips
         fh.write(line + "\n")
 
 
@@ -444,7 +444,7 @@ def main(argv=None):
             log(f"done: https://youtube.com/shorts/{video_id}")
 
     log(f"finished: {done} uploaded, {failed} failed")
-    # run_daily and Task Scheduler only see this code: 1 = nothing went up, something failed
+    # exit code for scripts: 1 = nothing went up, something failed
     return 1 if failed and not done else 0
 
 

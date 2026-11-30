@@ -1,4 +1,4 @@
-"""Unit tests for automate/upload.py and automate/run_daily.py (no network, no Google account).
+"""Unit tests for automate/upload.py (no network, no Google account).
 
     python -m unittest discover -s automate/tests -v
 """
@@ -13,7 +13,6 @@ from types import SimpleNamespace
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import run_daily  # noqa: E402
 import upload as up  # noqa: E402
 
 
@@ -234,49 +233,6 @@ class SignIn(Base):
             up.get_youtube()
         self.assertEqual(cm.exception.code, 3)
 
-
-class RunDaily(unittest.TestCase):
-    def opts(self, **kw):
-        base = dict(topic='GTA 6', keywords="gta 6,gta vi", streams=2, clips=3, max_uploads=5,
-                    privacy=None, install="18:00", sources=None)
-        return SimpleNamespace(**{**base, **kw})
-
-    def test_steps(self):
-        make, upload = run_daily.step_commands(self.opts())
-        self.assertEqual(Path(make[1]).name, "make_clips.py")
-        self.assertIn("GTA 6", make)
-        self.assertEqual(upload[-2:], ["--max-uploads", "5"])   # upload.py picks the privacy
-        _, upload = run_daily.step_commands(self.opts(privacy="unlisted"))
-        self.assertEqual(upload[-2:], ["--privacy", "unlisted"])
-
-    def test_sources_passed_through(self):
-        make, _ = run_daily.step_commands(self.opts(sources="twitch"))
-        self.assertEqual(make[-2:], ["--sources", "twitch"])
-        self.assertIn("--sources twitch", run_daily.task_script(self.opts(sources="twitch")))
-        make, _ = run_daily.step_commands(self.opts())
-        self.assertNotIn("--sources", make)
-
-    def test_task_command_short_and_points_at_script(self):
-        cmd = run_daily.task_command(self.opts())
-        self.assertEqual(cmd[:8], ["schtasks", "/Create", "/SC", "DAILY", "/ST", "18:00", "/TN",
-                                   "youtube_automate"])
-        self.assertEqual(cmd[9].strip('"'), str(run_daily.TASK_CMD))
-        self.assertLessEqual(len(cmd[9]), run_daily.TR_LIMIT)
-
-    def test_task_script_long_topic_quoted_and_logged(self):
-        script = run_daily.task_script(self.opts(topic="GTA 6 " + "x" * 300, keywords="100% gta"))
-        self.assertIn('"GTA 6 ' + "x" * 300 + '"', script)
-        self.assertIn("100%% gta", script)              # % escaped for cmd
-        self.assertIn("run_daily.py", script)
-        self.assertNotIn("--privacy", script)
-        self.assertIn(f'>> "{run_daily.TASK_OUTPUT}" 2>&1', script)
-        self.assertNotIn(str(run_daily.LOG), script)   # run.log stays writable by the scripts
-
-    def test_main_runs_both_steps_and_uploads_even_if_nothing_new(self):
-        with mock.patch.object(run_daily.subprocess, "call", side_effect=[1, 0]) as call, \
-                mock.patch.object(run_daily, "LOG", Path(tempfile.mkdtemp()) / "run.log"):
-            self.assertEqual(run_daily.main(["--topic", "chess"]), 0)
-        self.assertEqual(call.call_count, 2)
 
 
 if __name__ == "__main__":
