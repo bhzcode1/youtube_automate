@@ -1,0 +1,112 @@
+# Daily post with no PC: at 12:00 IST post one approved clip (Upload-Post), Telegram the
+# result, then make clips for tomorrow. State (queue + clips) lives in the Actions cache.
+# Phone: GitHub app -> Actions -> "Daily post" -> Run workflow (or ... -> Disable workflow).
+name: Daily post
+
+on:
+  schedule:
+    - cron: "30 6 * * *"   # 06:30 UTC = 12:00 IST (GitHub may start a few minutes late)
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Topics, ';' between them, one per day in turn (empty = default list)"
+        required: false
+
+concurrency: daily   # never two runs at once: they would share and overwrite the queue
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Kolkata   # dates, topic rotation and --at times in IST
+  TOPICS: ${{ inputs.topic || 'GTA 6;Samay Raina;podcast;gaming' }}
+  STREAMCLIPS_SKILL: ${{ github.workspace }}/stream-clips
+  PYTHONUTF8: "1"
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: "3.12"
+
+      - name: Tools (ffmpeg, Claude CLI, Python packages)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          npm install -g @anthropic-ai/claude-code
+          pip install -q -r automate/requirements.txt
+
+      - name: Restore clip tool (venv + models)
+        uses: actions/cache@v4
+        with:
+          path: ~/.streamclips
+          key: streamclips-${{ steps.py.outputs.python-version }}-${{ hashFiles('stream-clips/scripts/setup_env.py') }}
+
+      - name: Set up clip tool
+        run: python stream-clips/scripts/setup_env.py
+
+      - name: Restore state (queue, clips)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            automate/queue.json
+            automate/rejected.json
+            ~/StreamClips
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+
+      - name: Secrets and config to files
+        env:
+          UPLOADPOST_KEY: ${{ secrets.UPLOADPOST_KEY }}
+          UPLOADPOST_PROFILE: ${{ secrets.UPLOADPOST_PROFILE }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+        run: |
+          printf '%s' "$UPLOADPOST_KEY" > automate/uploadpost_key.txt
+          printf '%s' "$UPLOADPOST_PROFILE" > automate/uploadpost_profile.txt
+          python -c 'import json, os; print(json.dumps({"token": os.environ["TELEGRAM_TOKEN"], "chat_id": int(os.environ["TELEGRAM_CHAT_ID"])}))' > automate/telegram.json
+          if [ -n "$YT_COOKIES" ]; then printf '%s\n' "$YT_COOKIES" > automate/cookies.txt; fi
+          mkdir -p ~/StreamClips
+          cp automate/cloud/settings.json automate/cloud/watchlist.txt ~/StreamClips/
+
+      - name: Post, notify, make tomorrow's clips
+        id: run
+        continue-on-error: true   # still save the state below
+        timeout-minutes: 300
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: python automate/run_daily.py --topic "$TOPICS" --streams 1 --clips 3 --max-uploads 1
+
+      - name: Drop big files before saving
+        if: always()
+        run: |
+          rm -rf ~/StreamClips/.cache   # stream downloads and transcripts: GBs
+          # shortcut: clips not posted within 4 days are dropped; raise -mtime if the backlog matters
+          find ~/StreamClips -mindepth 1 -maxdepth 1 -type d -name '20*' -mtime +4 -exec rm -rf {} +
+          du -sh ~/StreamClips || true
+
+      - name: Save state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            automate/queue.json
+            automate/rejected.json
+            ~/StreamClips
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Telegram on failure
+        if: always() && (failure() || steps.run.outcome == 'failure')
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -s -o /dev/null "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+            --data-urlencode "text=Daily run had a problem. Log: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

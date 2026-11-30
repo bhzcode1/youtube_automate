@@ -59,14 +59,48 @@ python automate/upload.py --dry-run
 # post one video of your own now (AI writes the title)
 python automate/upload.py --add path/to/video.mp4
 
-# daily at 18:00 (Windows Task Scheduler)
-python automate/run_daily.py --topic "GTA 6" --sources twitch --max-uploads 1 --install 18:00
+# daily at 12:00 (Windows Task Scheduler): post 1 clip, Telegram the result, then make
+# clips for tomorrow. Topics separated by ";" take turns, one per day.
+python automate/run_daily.py --topic "GTA 6;Samay Raina;podcast;gaming" --max-uploads 1 --install 12:00
 ```
+
+The daily run posts a clip made by the *previous* run, so the post goes out right at the
+task's time. On the very first day, make clips by hand first (`python automate/make_clips.py --topic "GTA 6"`).
+With `automate/telegram.json` (see below) you get "Uploaded a video" with the link, a failure
+reason, or "No video posted today".
 
 Logs: `automate/run.log`. A scheduled run's console output: `automate/task_output.log`.
 
 On the free Upload-Post plan use `--max-uploads 1` with the daily task; when the monthly limit
 is reached the run stops and the rest stay approved for later.
+
+## Cloud: no PC, phone only (GitHub Actions)
+
+`.github/workflows/daily.yml` runs every day at 12:00 IST on GitHub's servers (free for a
+public repo): it posts one approved clip, sends a Telegram message ("Uploaded a video" +
+link, the failure reason, or "No video posted today"), then makes clips for tomorrow.
+Topics take turns, one per day. The queue and clips are kept in the Actions cache between
+runs. The clip tool is vendored in `stream-clips/`; its config is `automate/cloud/`.
+
+**One-time setup:** repo → Settings → Secrets and variables → Actions → New repository secret:
+
+| Secret | Value |
+|---|---|
+| `UPLOADPOST_KEY` | Upload-Post API key |
+| `UPLOADPOST_PROFILE` | Upload-Post profile name |
+| `TELEGRAM_TOKEN` | bot token from @BotFather |
+| `TELEGRAM_CHAT_ID` | your chat id (a number) |
+| `CLAUDE_CODE_OAUTH_TOKEN` | output of `claude setup-token` (uses your Claude plan) |
+| `YT_COOKIES` | optional: contents of a YouTube `cookies.txt` |
+
+**From the phone (GitHub app):** Actions → Daily post → **Run workflow** to run now (optionally
+with other topics), or ⋯ → **Disable workflow** to pause. The very first run has no clips yet,
+so it posts nothing; run it a second time to post.
+
+**Limits:** YouTube often blocks downloads from cloud servers, so YouTube-only topics may make
+no clips (Twitch works; `YT_COOKIES` sometimes helps). GitHub may start the run a few minutes
+late, and pauses scheduled runs after 60 days without a commit (re-enable in the app). Run
+logs of a public repo are public; secrets are hidden. Free Upload-Post plan: ~10 posts a month.
 
 ## Two posts a day, even with the PC off
 

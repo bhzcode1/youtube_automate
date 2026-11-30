@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""One scheduled run: make clips (Person A), then upload approved ones (Person B).
+"""One scheduled run: upload approved clips (Person B), Telegram the result, then make
+clips (Person A) for the next run. Uploading first makes the post go out at the task's time.
 
     python automate/run_daily.py --topic "GTA 6" [--keywords "gta 6,gta vi"] [--streams 2]
                                  [--clips 3] [--max-uploads 5] [--privacy private]
 
-    python automate/run_daily.py --topic "GTA 6" --install 18:00          # daily task
+    python automate/run_daily.py --topic "GTA 6;Samay Raina;podcast" --max-uploads 1 --install 12:00
+                                  # daily task; one topic per day, in turn
     python automate/run_daily.py --topic "GTA 6" --slots 12:00,18:00 --install 08:00
                                   # Upload-Post posts at 12:00 and 18:00, even with the PC off
     python automate/run_daily.py --topic "GTA 6" --install 18:00 --print  # show, don't create
 
-Both steps log to automate/run.log. Upload runs even when no new clip was made, so a
-backlog of approved clips still goes up. Exit code: the upload step's only (make_clips
+Both steps log to automate/run.log. With automate/telegram.json the upload result is sent
+to Telegram (see bot.py). Exit code: the upload step's only (make_clips
 exits 1 on a normal "no clips made" day); see run.log for make_clips errors.
 """
 
@@ -20,6 +22,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+
+import bot
 
 HERE = Path(__file__).resolve().parent
 LOG = HERE / "run.log"
@@ -33,9 +37,25 @@ def log(msg):
         fh.write(line + "\n")
 
 
+def todays_topic(topics, today=None):
+    """'GTA 6;podcast' -> one of them per day, in turn."""
+    names = [t.strip() for t in topics.split(";") if t.strip()]
+    return names[(today or datetime.date.today()).toordinal() % len(names)]
+
+
+def notify(before):
+    """Telegram what the upload did, when automate/telegram.json exists."""
+    if not bot.CONF_FILE.exists():
+        return
+    bot.load_conf()
+    for msg in bot.news(before) or ["No video posted today: no approved clip, or the Upload-Post "
+                                    "monthly limit is reached. See automate/run.log"]:
+        bot.send(msg)
+
+
 def step_commands(opts):
     py = sys.executable
-    make = [py, str(HERE / "make_clips.py"), "--topic", opts.topic,
+    make = [py, str(HERE / "make_clips.py"), "--topic", todays_topic(opts.topic),
             "--streams", str(opts.streams), "--clips", str(opts.clips)]
     if opts.keywords:
         make += ["--keywords", opts.keywords]
@@ -128,15 +148,22 @@ def main(argv=None):
         return subprocess.call(cmd)
 
     make, upload = step_commands(opts)
-    log(f"start topic={opts.topic!r}")
-    made = subprocess.call(make)
-    log(f"make_clips exited {made}")   # 1 can just mean "nothing new to clip today"
+    log(f"start topic={make[make.index('--topic') + 1]!r}")
     if opts.slots:
+        made = subprocess.call(make)
+        log(f"make_clips exited {made}")   # 1 can just mean "nothing new to clip today"
         codes = [subprocess.call(cmd) for cmd in slot_commands(opts)]
         log(f"booking slots exited {codes}")
         return 0 if not any(codes) else 1
+    before = bot.snapshot()
     sent = subprocess.call(upload)
     log(f"upload exited {sent}")
+    try:
+        notify(before)
+    except Exception as e:   # a broken telegram.json must not stop making tomorrow's clips
+        log(f"telegram notice failed: {e}")
+    made = subprocess.call(make)
+    log(f"make_clips exited {made}")   # 1 can just mean "nothing new to clip today"
     return 0 if sent == 0 else 1
 
 

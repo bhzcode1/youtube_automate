@@ -1,0 +1,16 @@
+# Creators to check when you run `find`. One per line:
+#   twitch:<login>          e.g. twitch:tarik
+#   youtube:@<handle>       e.g. youtube:@MrBeast
+#   kick:<name>             needs --cookies <browser>
+# Add a topic after a | to only check that creator for that topic:
+#   twitch:tarik | valorant
+# Lines starting with # are ignored. Only recent videos whose title matches the topic are used.
+twitch:kaicenat | gta 6
+twitch:xqc | gta 6
+twitch:summit1g | gta 6
+# Indian (Hindi) creators, handles checked 2026-11-27
+youtube:@MYTHPAT | gta 6
+youtube:@LiveInsaan | gta 6
+youtube:@GamerFleet | gta 6
+youtube:@CarryisLive | gta 6
+youtube:@TotalGaming093 | gta 6

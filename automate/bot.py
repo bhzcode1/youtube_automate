@@ -34,6 +34,10 @@ CHECK_EVERY = 600   # seconds between Upload-Post result checks
 CONF = {}
 
 
+def load_conf():
+    CONF.update(json.loads(CONF_FILE.read_text(encoding="utf-8")))
+
+
 def send(text):
     try:
         requests.post(f"https://api.telegram.org/bot{CONF['token']}/sendMessage",
@@ -147,8 +151,9 @@ def news(before):
             out.append(f"booked {e['scheduled_for']}: {label(e)}")
         elif e.get("status") == "uploaded":
             vid = str(e.get("video_id") or "")
-            link = vid if vid.startswith("http") else f"https://youtube.com/shorts/{vid}"
-            out.append(f"posted: {label(e)}\n{link}")
+            link = (vid if vid.startswith("http") else f"https://youtube.com/shorts/{vid}" if vid
+                    else "YouTube is still processing it; see YouTube Studio")
+            out.append(f"Uploaded a video: {label(e)}\n{link}")
         elif e.get("status") == "failed":
             out.append(f"FAILED: {label(e)}\n{e.get('error', '')[:300]}")
     return out
@@ -159,7 +164,7 @@ def check():
 
 
 def main():
-    CONF.update(json.loads(CONF_FILE.read_text(encoding="utf-8")))
+    load_conf()
     seen = snapshot()
     check()   # posts that went out while the PC was off
     for msg in news(seen):

@@ -357,11 +357,33 @@ class RunDaily(unittest.TestCase):
                          ["2026-12-01 18:00", "2026-12-02 12:00", "2026-12-02 18:00"])
         self.assertIn("--slots 12:00,18:00", run_daily.task_script(self.opts(slots="12:00,18:00")))
 
-    def test_main_runs_both_steps_and_uploads_even_if_nothing_new(self):
-        with mock.patch.object(run_daily.subprocess, "call", side_effect=[1, 0]) as call, \
+    def test_main_uploads_first_then_notifies_then_makes(self):
+        order = []
+        with mock.patch.object(run_daily.subprocess, "call",
+                               side_effect=lambda cmd: order.append(Path(cmd[1]).name) or
+                               (0 if "upload" in cmd[1] else 1)), \
+                mock.patch.object(run_daily, "notify", side_effect=lambda b: order.append("notify")), \
+                mock.patch.object(run_daily.bot, "snapshot", return_value={}), \
                 mock.patch.object(run_daily, "LOG", Path(tempfile.mkdtemp()) / "run.log"):
-            self.assertEqual(run_daily.main(["--topic", "chess"]), 0)
-        self.assertEqual(call.call_count, 2)
+            self.assertEqual(run_daily.main(["--topic", "chess"]), 0)   # make's 1 is ignored
+        self.assertEqual(order, ["upload.py", "notify", "make_clips.py"])
+
+    def test_topics_rotate_daily(self):
+        import datetime as dt
+        day = dt.date(2026, 12, 1)
+        got = [run_daily.todays_topic("GTA 6; Samay Raina ;podcast", day + dt.timedelta(n))
+               for n in range(4)]
+        self.assertEqual(sorted(got[:3]), ["GTA 6", "Samay Raina", "podcast"])
+        self.assertEqual(got[3], got[0])
+        self.assertEqual(run_daily.todays_topic("chess"), "chess")
+
+    def test_notify_says_when_nothing_was_posted(self):
+        with mock.patch.object(run_daily.bot, "CONF_FILE", mock.Mock(exists=lambda: True)), \
+                mock.patch.object(run_daily.bot, "load_conf"), \
+                mock.patch.object(run_daily.bot, "news", return_value=[]), \
+                mock.patch.object(run_daily.bot, "send") as send:
+            run_daily.notify({})
+        self.assertIn("No video posted", send.call_args.args[0])
 
 
 if __name__ == "__main__":
