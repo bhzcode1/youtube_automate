@@ -28,6 +28,7 @@ cd youtube_automate
 pip install -r automate/requirements.txt
 python stream-clips/scripts/setup_env.py   # one time: video tools + speech model, ends with READY
 claude                                     # one time: sign in to the Claude CLI, then exit
+git config core.hooksPath .githooks         # blocks committing your credentials
 ```
 
 Needs Python 3.11+, `ffmpeg` and the [`claude` CLI](https://docs.claude.com/en/docs/claude-code) on `PATH`.
@@ -62,7 +63,7 @@ Pick one way to upload. `upload.py` uses Upload-Post automatically when its key 
 2. Create an OAuth client of type **Desktop app** and save it as `automate/client_secret.json`.
 3. Sign in once by hand: `python automate/upload.py --auth-only`
 
-These files hold secrets. Never commit them.
+These files hold secrets. Never commit them. See [SECURITY.md](SECURITY.md).
 
 ## Run
 

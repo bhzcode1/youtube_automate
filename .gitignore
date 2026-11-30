@@ -11,14 +11,20 @@ venv/
 Thumbs.db
 Desktop.ini
 
-# Secrets: never commit these
+# Secrets: never commit these (also blocked by .githooks/pre-commit)
 .env
-automate/client_secret.json
-automate/token.json
+.env.*
+!.env.example
+client_secret*.json
+token*.json
+*cookies*.txt
 automate/uploadpost_key.txt
 automate/uploadpost_profile.txt
-automate/cookies.txt
 automate/telegram.json
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Local run state and output
 automate/queue.json

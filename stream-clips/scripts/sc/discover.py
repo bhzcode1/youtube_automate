@@ -26,7 +26,7 @@ def _search_filter(when):
 
 def _listing(url, limit, args):
     try:
-        out = run(["yt-dlp", "--flat-playlist", "--playlist-end", str(limit), "-J", *args, url],
+        out = run(["yt-dlp", "--flat-playlist", "--playlist-end", str(limit), "-J", *args, "--", url],
                   timeout=150)
         return json.loads(out).get("entries") or []
     except (Problem, ValueError) as exc:
@@ -83,7 +83,7 @@ def _newest(platform, handle, words, max_age_h, cookies):
         if not url.startswith("http"):
             url = f"https://www.youtube.com/watch?v={e.get('id')}"
         try:
-            full = json.loads(run(["yt-dlp", "-J", *args, url], timeout=150))
+            full = json.loads(run(["yt-dlp", "-J", *args, "--", url], timeout=150))
         except (Problem, ValueError):
             continue
         when = full.get("timestamp") or full.get("release_timestamp") or 0

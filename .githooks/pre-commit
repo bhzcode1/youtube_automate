@@ -1,0 +1,22 @@
+#!/bin/sh
+# Blocks commits that add credential files or token-like strings.
+# Enable once per clone:  git config core.hooksPath .githooks
+# Bypass a false alarm on purpose with:  git commit --no-verify
+
+bad=$(git diff --cached --name-only --diff-filter=ACMR | grep -E \
+  '(^|/)(\.env(\..*)?|client_secret[^/]*\.json|token[^/]*\.json|[^/]*cookies[^/]*\.txt|uploadpost_(key|profile)\.txt|telegram\.json|[^/]*\.(pem|key|p12|pfx))$' \
+  | grep -v '\.env\.example$')
+if [ -n "$bad" ]; then
+  echo "pre-commit: refusing to commit credential files:" >&2
+  echo "$bad" | sed 's/^/  /' >&2
+  exit 1
+fi
+
+# Telegram bot token, Google API key / OAuth secret, GitHub token, OpenAI/Anthropic-style key, private key
+pattern='[0-9]{8,10}:[A-Za-z0-9_-]{35}|AIza[0-9A-Za-z_-]{35}|GOCSPX-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{36}|sk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY'
+hits=$(git diff --cached -U0 --diff-filter=ACMR | grep '^+' | grep -v '^+++' | grep -En "$pattern")
+if [ -n "$hits" ]; then
+  echo "pre-commit: staged changes look like they contain a secret:" >&2
+  echo "$hits" | cut -c1-16 | sed "s/$/…/" | sed 's/^/  /' >&2
+  exit 1
+fi

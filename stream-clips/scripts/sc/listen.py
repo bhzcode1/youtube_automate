@@ -124,7 +124,7 @@ def chat_speed(url, args, work, meta, cfg):
     say("reading the chat replay (shows where the audience reacted)...", "step")
     try:
         run(["yt-dlp", *args, "--skip-download", "--write-subs", "--sub-langs", "live_chat",
-             "-o", str(work / "chat"), url], timeout=cfg["chat_timeout"])
+             "-o", str(work / "chat"), "--", url], timeout=cfg["chat_timeout"])
     except Problem as exc:
         say(f"chat replay skipped ({str(exc)[:80]})", "warn")
     files = sorted(work.glob("chat*.live_chat.json*"))

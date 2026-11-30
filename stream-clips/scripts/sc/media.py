@@ -59,7 +59,7 @@ def metadata(url, args, work, refresh=False):
         return meta
     import json
     try:
-        full = json.loads(run(["yt-dlp", "-J", *args, url], timeout=240))
+        full = json.loads(run(["yt-dlp", "-J", *args, "--", url], timeout=240))
     except Problem as exc:
         raise friendly(exc, url) from None
     meta = {k: full.get(k) for k in META_KEYS}
@@ -101,14 +101,14 @@ def audio(url, args, work, live=False):
     try:
         try:
             run(["yt-dlp", *args, *extra, "-f", "ba/b", "-N", "4",
-                 "-o", str(work / "audio.%(ext)s"), url], timeout=4 * 3600)
+                 "-o", str(work / "audio.%(ext)s"), "--", url], timeout=4 * 3600)
         except Problem:
             # android_music can be refused on some videos; 360p android audio still works.
             for old in work.glob("audio.*"):
                 old.unlink(missing_ok=True)
             say("  audio refused by the first client, retrying with the fallback", "warn")
             run(["yt-dlp", *_with_client(args, "android"), *extra, "-f", "ba/b", "-N", "4",
-                 "-o", str(work / "audio.%(ext)s"), url], timeout=4 * 3600)
+                 "-o", str(work / "audio.%(ext)s"), "--", url], timeout=4 * 3600)
     except Problem as exc:
         raise friendly(exc, url) from None
     have = _finished(work, "audio")
@@ -133,7 +133,7 @@ def video_slice(url, args, start, end, dest: Path, max_height):
         try:
             run(["yt-dlp", *args, *extra, "-f", fmt, "--merge-output-format", "mp4",
                  "--download-sections", f"*{max(0, start):.2f}-{end:.2f}",
-                 "-o", str(dest.with_suffix(".%(ext)s")), url], timeout=1800)
+                 "-o", str(dest.with_suffix(".%(ext)s")), "--", url], timeout=1800)
         except Problem:
             for old in dest.parent.glob(dest.stem + ".*"):
                 old.unlink(missing_ok=True)
@@ -141,7 +141,7 @@ def video_slice(url, args, start, end, dest: Path, max_height):
             run(["yt-dlp", *_with_client(args, "android"), *extra, "-f", fmt,
                  "--merge-output-format", "mp4",
                  "--download-sections", f"*{max(0, start):.2f}-{end:.2f}",
-                 "-o", str(dest.with_suffix(".%(ext)s")), url], timeout=1800)
+                 "-o", str(dest.with_suffix(".%(ext)s")), "--", url], timeout=1800)
     except Problem as exc:
         raise friendly(exc, url) from None
     got = _finished(dest.parent, dest.stem)
