@@ -13,6 +13,7 @@ make_clips.py  ──►  automate/queue.json  ──►  upload.py  ──►  
 
 | File | What it does |
 |---|---|
+| `install.py` | One-command setup after cloning |
 | `automate/make_clips.py` | Topic → streams → clips → Claude review → `queue.json` (rejects go to `rejected.json`) |
 | `automate/sc_runner.py` | Runs the `stream-clips` skill with per-run language options (used by `make_clips.py`) |
 | `automate/upload.py` | Uploads approved clips, best score first, via Upload-Post or your own Google API project |
@@ -25,10 +26,19 @@ make_clips.py  ──►  automate/queue.json  ──►  upload.py  ──►  
 ```bash
 git clone https://github.com/bhzcode1/youtube_automate.git
 cd youtube_automate
-pip install -r automate/requirements.txt
-python stream-clips/scripts/setup_env.py   # one time: video tools + speech model, ends with READY
-claude                                     # one time: sign in to the Claude CLI, then exit
-git config core.hooksPath .githooks         # blocks committing your credentials
+python install.py
+```
+
+`install.py` installs the Python packages, the video tools and the speech model, turns on the
+commit guard, and lists what is left: signing in to the `claude` CLI and adding your upload
+credentials (below). Safe to run again.
+
+Then:
+
+```bash
+python automate/make_clips.py --topic "GTA 6" --streams 1 --clips 1   # makes clips, nothing uploaded
+python automate/upload.py --dry-run                                   # shows what would go up
+python automate/upload.py --max-uploads 1                             # uploads the best clip
 ```
 
 Needs Python 3.11+, `ffmpeg` and the [`claude` CLI](https://docs.claude.com/en/docs/claude-code) on `PATH`.
