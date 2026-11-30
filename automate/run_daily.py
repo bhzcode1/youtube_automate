@@ -5,6 +5,8 @@
                                  [--clips 3] [--max-uploads 5] [--privacy private]
 
     python automate/run_daily.py --topic "GTA 6" --install 18:00          # daily task
+    python automate/run_daily.py --topic "GTA 6" --slots 12:00,18:00 --install 08:00
+                                  # Upload-Post posts at 12:00 and 18:00, even with the PC off
     python automate/run_daily.py --topic "GTA 6" --install 18:00 --print  # show, don't create
 
 Both steps log to automate/run.log. Upload runs even when no new clip was made, so a
@@ -45,6 +47,21 @@ def step_commands(opts):
     return make, upload
 
 
+def slot_commands(opts, now=None):
+    """--slots: record finished scheduled posts, then book every free slot of today and
+    tomorrow with Upload-Post, so the posts go out even when this PC is off."""
+    now = now or datetime.datetime.now()
+    py, up = sys.executable, str(HERE / "upload.py")
+    extra = ["--privacy", opts.privacy] if opts.privacy else []
+    cmds = [[py, up, "--check"]]
+    for day in (now.date(), now.date() + datetime.timedelta(days=1)):
+        for slot in opts.slots.split(","):
+            at = f"{day} {slot.strip()}"
+            if at > f"{now:%Y-%m-%d %H:%M}":   # upload.py skips booked or too-close slots
+                cmds.append([py, up, "--at", at] + extra)
+    return cmds
+
+
 TASK_CMD = HERE / "scheduled_task.cmd"
 # Console output of a scheduled run. Must NOT be run.log: cmd's ">>" keeps that file open and
 # Windows then refuses the scripts' own appends to it (PermissionError).
@@ -63,6 +80,8 @@ def task_script(opts):
         args += ["--keywords", opts.keywords]
     if opts.sources:
         args += ["--sources", opts.sources]
+    if opts.slots:
+        args += ["--slots", opts.slots]
     line =subprocess.list2cmdline(args).replace("%", "%%")   # % is special in .cmd files
     return ("@echo off\r\nchcp 65001 >nul\r\nset PYTHONUTF8=1\r\n"
             f"{line} >> \"{TASK_OUTPUT}\" 2>&1\r\n")
@@ -90,6 +109,9 @@ def main(argv=None):
     ap.add_argument("--max-uploads", type=int, default=5)
     ap.add_argument("--privacy", choices=["private", "unlisted", "public"],
                     help="default: upload.py's (public via Upload-Post, private via own API)")
+    ap.add_argument("--slots", metavar="HH:MM,HH:MM",
+                    help="instead of uploading now, have Upload-Post post one clip at each of these "
+                         "times today and tomorrow, e.g. 12:00,18:00")
     ap.add_argument("--install", metavar="HH:MM", help="create the daily Windows scheduled task")
     ap.add_argument("--print", action="store_true", help="with --install: only show the command")
     opts = ap.parse_args(argv)
@@ -109,6 +131,10 @@ def main(argv=None):
     log(f"start topic={opts.topic!r}")
     made = subprocess.call(make)
     log(f"make_clips exited {made}")   # 1 can just mean "nothing new to clip today"
+    if opts.slots:
+        codes = [subprocess.call(cmd) for cmd in slot_commands(opts)]
+        log(f"booking slots exited {codes}")
+        return 0 if not any(codes) else 1
     sent = subprocess.call(upload)
     log(f"upload exited {sent}")
     return 0 if sent == 0 else 1

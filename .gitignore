@@ -18,6 +18,7 @@ automate/token.json
 automate/uploadpost_key.txt
 automate/uploadpost_profile.txt
 automate/cookies.txt
+automate/telegram.json
 
 # Local run state and output
 automate/queue.json
