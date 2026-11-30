@@ -36,6 +36,10 @@ def friendly(exc, url):
     """Turn common yt-dlp failures into the fix the user needs."""
     text = str(exc)
     low = text.lower()
+    # before the age check: the bot message also says "Sign in to confirm"
+    if "not a bot" in low:
+        return Problem("YouTube is asking to confirm you're not a bot. Run again with "
+                       "--cookies chrome, or wait a while.")
     if "confirm your age" in low or "sign in to confirm" in low or "age-restricted" in low:
         return Problem("YouTube needs a login for this video (age-restricted). Run again with "
                        "--cookies chrome (or the browser you are signed in with).")
@@ -44,9 +48,6 @@ def friendly(exc, url):
     if "subscriber" in low or "sub-only" in low or "only available to" in low:
         return Problem("This VOD is subscriber-only. Run again with --cookies <browser> from an "
                        "account that can watch it.")
-    if "not a bot" in low:
-        return Problem("YouTube is asking to confirm you're not a bot. Run again with "
-                       "--cookies chrome, or wait a while.")
     return exc if isinstance(exc, Problem) else Problem(text)
 
 
