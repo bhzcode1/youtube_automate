@@ -85,6 +85,7 @@ def write_json(path, data):
 
 def find_skill():
     candidates = [os.environ.get("STREAMCLIPS_SKILL"),
+                  HERE.parent / "stream-clips",   # the copy in this repo, so a fresh clone works
                   Path.home() / ".claude" / "skills" / "stream-clips",
                   Path.home() / ".config" / "opencode" / "skills" / "stream-clips"]
     for c in candidates:
@@ -490,6 +491,8 @@ def main():
 
     log(f"start topic={opts.topic!r} streams={opts.streams} clips={opts.clips}")
     sc = find_skill()
+    if not VENV_PY.exists():
+        sys.exit(f"stream-clips is not set up. Run once: python {sc.parent / 'setup_env.py'}")
     ensure_min_score(opts.min_score)
     skip = done_urls()
 

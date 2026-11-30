@@ -6,7 +6,7 @@ captions, have Claude review each clip, then upload the approved ones. You run e
 
 ```
 make_clips.py  ──►  automate/queue.json  ──►  upload.py  ──►  YouTube
- (Person A)          status "approved"         (Person B)      status "uploaded" / "failed"
+                     status "approved"                         status "uploaded" / "failed"
 ```
 
 ## Files
@@ -20,11 +20,32 @@ make_clips.py  ──►  automate/queue.json  ──►  upload.py  ──►  
 | `automate/queue.example.json` | Example of one queue entry |
 | `automate/tests/` | Unit tests (no network, no accounts) |
 
-## Needs
+## Quick start
 
-- Python 3.11+, `ffmpeg`, and the `claude` CLI on `PATH`
-- The `stream-clips` Claude skill installed in `~/.claude/skills/stream-clips` (or `STREAMCLIPS_SKILL` set to its folder)
-- `pip install -r automate/requirements.txt`
+```bash
+git clone https://github.com/bhzcode1/youtube_automate.git
+cd youtube_automate
+pip install -r automate/requirements.txt
+python stream-clips/scripts/setup_env.py   # one time: video tools + speech model, ends with READY
+claude                                     # one time: sign in to the Claude CLI, then exit
+```
+
+Needs Python 3.11+, `ffmpeg` and the [`claude` CLI](https://docs.claude.com/en/docs/claude-code) on `PATH`.
+The repo already contains the `stream-clips` skill; set `STREAMCLIPS_SKILL` only to use another copy.
+
+## Your credentials
+
+Everything personal is a file in `automate/` that `.gitignore` keeps out of git. Add only what you use:
+
+| File | Needed for | What goes in it |
+|---|---|---|
+| `uploadpost_key.txt` | uploading via Upload-Post | your Upload-Post API key |
+| `uploadpost_profile.txt` | uploading via Upload-Post | the Upload-Post profile linked to your channel |
+| `client_secret.json` | uploading via your own Google project | OAuth client file from Google Cloud |
+| `token.json` | (created for you) | your Google sign-in, made by `upload.py --auth-only` |
+| `cookies.txt` | blocked / age-restricted YouTube videos | your YouTube cookies (see below) |
+
+Making clips needs none of these, only the Claude CLI sign-in.
 
 ## One-time setup for uploading
 
@@ -41,7 +62,7 @@ Pick one way to upload. `upload.py` uses Upload-Post automatically when its key 
 2. Create an OAuth client of type **Desktop app** and save it as `automate/client_secret.json`.
 3. Sign in once by hand: `python automate/upload.py --auth-only`
 
-These files hold secrets and are in `.gitignore`. Never commit them.
+These files hold secrets. Never commit them.
 
 ## Run
 
@@ -99,5 +120,4 @@ python -m unittest discover -s automate/tests -v
 Uploading other people's streams can bring copyright strikes. Prefer creators who allow
 clipping; every description credits the original stream.
 
-See `AUTOMATION_PLAN.md` for the original design and the split between Person A and Person B.
 Started as a fork of [Youtube-clipper-skill](https://github.com/op7418/Youtube-clipper-skill) (MIT).
