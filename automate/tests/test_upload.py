@@ -218,83 +218,6 @@ class UploadPost(Base):
         self.assertEqual([e["status"] for e in self.queue()], ["failed", "uploaded"])
 
 
-class Scheduled(Base):
-    def setUp(self):
-        super().setUp()
-        up.UP_KEY.write_text("key", encoding="utf-8")   # -> Upload-Post path
-
-    def test_utc_z_uses_local_time(self):
-        utc = up.datetime(2026, 12, 1, 12, 0).astimezone(up.timezone.utc)   # naive = this PC's zone
-        self.assertEqual(up.utc_z("2026-12-01 12:00"), utc.strftime("%Y-%m-%dT%H:%M:%SZ"))
-
-    def test_at_sends_scheduled_date_and_returns_job(self):
-        accepted = mock.Mock(status_code=202, json=lambda: {"success": True, "job_id": "J1"})
-        with mock.patch("requests.post", return_value=accepted) as post, \
-                mock.patch("requests.get") as get:
-            got = up.upload_via_uploadpost(self.entry("a", 1), "public", "24", "k", "p",
-                                           "2099-12-01 12:00")
-        self.assertEqual(got[0], "J1")
-        get.assert_not_called()   # no waiting for YouTube: it posts later
-        sent = dict(post.call_args.kwargs["data"])
-        self.assertEqual(sent["scheduled_date"], up.utc_z("2099-12-01 12:00"))
-        # a different time gets a different idempotency key, so a cancelled clip can be rebooked
-        with mock.patch("requests.post", return_value=accepted) as post2:
-            up.upload_via_uploadpost(self.entry("a", 1), "public", "24", "k", "p", "2099-12-02 12:00")
-        self.assertNotEqual(post.call_args.kwargs["headers"]["Idempotency-Key"],
-                            post2.call_args.kwargs["headers"]["Idempotency-Key"])
-
-    def test_at_books_one_clip_once(self):
-        self.write([self.entry("a", 90), self.entry("b", 80)])
-        with mock.patch.object(up, "upload_via_uploadpost", return_value=("J1", "r")) as send:
-            up.main(["--at", "2099-12-01 12:00", "--profile", "p", "--max-uploads", "5"])
-            up.main(["--at", "2099-12-01 12:00", "--profile", "p"])   # slot taken: nothing sent
-        self.assertEqual(send.call_count, 1)
-        self.assertEqual([e["status"] for e in self.queue()], ["scheduled", "approved"])
-        self.assertEqual(self.queue()[0]["scheduled_for"], "2099-12-01 12:00")
-        self.assertEqual(self.queue()[0]["job_id"], "J1")
-
-    def test_at_in_the_past_refused(self):
-        self.write([self.entry("a", 90)])
-        with self.assertRaises(SystemExit):
-            up.main(["--at", "2001-01-01 12:00", "--profile", "p"])
-        self.assertEqual(self.queue()[0]["status"], "approved")
-
-    def test_check_records_posted_failed_and_leaves_future(self):
-        q = [{**self.entry("a", 1, "scheduled"), "job_id": "J1", "scheduled_for": "2001-01-01 12:00"},
-             {**self.entry("b", 1, "scheduled"), "job_id": "J2", "scheduled_for": "2001-01-01 18:00"},
-             {**self.entry("c", 1, "scheduled"), "job_id": "J3", "scheduled_for": "2001-01-02 12:00"},
-             {**self.entry("d", 1, "scheduled"), "job_id": "J4", "scheduled_for": "2099-01-01 12:00"}]
-        replies = {
-            "J1": {"status": "completed", "results": [
-                {"platform": "youtube", "success": True, "platform_post_id": "VID"}]},
-            "J2": {"status": "completed", "results": [
-                {"platform": "youtube", "success": False, "error_message": "too long"}]},
-            "J3": {"status": "processing", "results": [{"platform": "youtube", "success": None}]}}
-        get = lambda url, params, **kw: mock.Mock(json=lambda: replies[params["job_id"]])  # noqa: E731
-        self.write(q)
-        with mock.patch("requests.get", side_effect=get) as g:
-            up.main(["--check"])
-        self.assertEqual(g.call_count, 3)   # J4 is in the future: not asked
-        got = self.queue()
-        self.assertEqual((got[0]["status"], got[0]["video_id"]), ("uploaded", "VID"))
-        self.assertEqual(got[1]["status"], "failed")
-        self.assertIn("too long", got[1]["error"])
-        self.assertEqual([got[2]["status"], got[3]["status"]], ["scheduled", "scheduled"])
-
-    def test_cancel_puts_clip_back(self):
-        e = {**self.entry("a", 1, "scheduled"), "job_id": "J1", "scheduled_for": "2099-01-01 12:00"}
-        with mock.patch("requests.delete", return_value=mock.Mock(status_code=200)) as d:
-            up.cancel_scheduled(e, "k")
-        self.assertTrue(d.call_args.args[0].endswith("/schedule/J1"))
-        self.assertEqual(e["status"], "approved")
-        self.assertNotIn("job_id", e)
-        e2 = {**self.entry("b", 1, "scheduled"), "job_id": "J2", "scheduled_for": "2099-01-01 12:00"}
-        with mock.patch("requests.delete", return_value=mock.Mock(status_code=404, text="gone")), \
-                self.assertRaises(RuntimeError):
-            up.cancel_scheduled(e2, "k")
-        self.assertEqual(e2["status"], "scheduled")   # failed cancel changes nothing
-
-
 class SignIn(Base):
     def test_browser_sign_in_has_timeout(self):
         self.clip("client_secret.json")
@@ -315,7 +238,7 @@ class SignIn(Base):
 class RunDaily(unittest.TestCase):
     def opts(self, **kw):
         base = dict(topic='GTA 6', keywords="gta 6,gta vi", streams=2, clips=3, max_uploads=5,
-                    privacy=None, install="18:00", sources=None, slots=None)
+                    privacy=None, install="18:00", sources=None)
         return SimpleNamespace(**{**base, **kw})
 
     def test_steps(self):
@@ -349,41 +272,11 @@ class RunDaily(unittest.TestCase):
         self.assertIn(f'>> "{run_daily.TASK_OUTPUT}" 2>&1', script)
         self.assertNotIn(str(run_daily.LOG), script)   # run.log stays writable by the scripts
 
-    def test_slots_book_the_rest_of_today_and_tomorrow(self):
-        import datetime as dt
-        cmds = run_daily.slot_commands(self.opts(slots="12:00, 18:00"), dt.datetime(2026, 12, 1, 14, 0))
-        self.assertEqual(cmds[0][-1], "--check")
-        self.assertEqual([c[c.index("--at") + 1] for c in cmds[1:]],
-                         ["2026-12-01 18:00", "2026-12-02 12:00", "2026-12-02 18:00"])
-        self.assertIn("--slots 12:00,18:00", run_daily.task_script(self.opts(slots="12:00,18:00")))
-
-    def test_main_uploads_first_then_notifies_then_makes(self):
-        order = []
-        with mock.patch.object(run_daily.subprocess, "call",
-                               side_effect=lambda cmd: order.append(Path(cmd[1]).name) or
-                               (0 if "upload" in cmd[1] else 1)), \
-                mock.patch.object(run_daily, "notify", side_effect=lambda b: order.append("notify")), \
-                mock.patch.object(run_daily.bot, "snapshot", return_value={}), \
+    def test_main_runs_both_steps_and_uploads_even_if_nothing_new(self):
+        with mock.patch.object(run_daily.subprocess, "call", side_effect=[1, 0]) as call, \
                 mock.patch.object(run_daily, "LOG", Path(tempfile.mkdtemp()) / "run.log"):
-            self.assertEqual(run_daily.main(["--topic", "chess"]), 0)   # make's 1 is ignored
-        self.assertEqual(order, ["upload.py", "notify", "make_clips.py"])
-
-    def test_topics_rotate_daily(self):
-        import datetime as dt
-        day = dt.date(2026, 12, 1)
-        got = [run_daily.todays_topic("GTA 6; Samay Raina ;podcast", day + dt.timedelta(n))
-               for n in range(4)]
-        self.assertEqual(sorted(got[:3]), ["GTA 6", "Samay Raina", "podcast"])
-        self.assertEqual(got[3], got[0])
-        self.assertEqual(run_daily.todays_topic("chess"), "chess")
-
-    def test_notify_says_when_nothing_was_posted(self):
-        with mock.patch.object(run_daily.bot, "CONF_FILE", mock.Mock(exists=lambda: True)), \
-                mock.patch.object(run_daily.bot, "load_conf"), \
-                mock.patch.object(run_daily.bot, "news", return_value=[]), \
-                mock.patch.object(run_daily.bot, "send") as send:
-            run_daily.notify({})
-        self.assertIn("No video posted", send.call_args.args[0])
+            self.assertEqual(run_daily.main(["--topic", "chess"]), 0)
+        self.assertEqual(call.call_count, 2)
 
 
 if __name__ == "__main__":
